@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lock In – Home</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <main class="main" id="view-home">
+        <!-- Search -->
+        <div class="search-row">
+          <form class="search" id="task-form" autocomplete="off">
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="#000"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="9" cy="9" r="6.5" />
+              <path d="M14 14l4 4" />
+            </svg>
+            <input
+              id="task-input"
+              type="text"
+              maxlength="60"
+              placeholder="What to lock in?"
+              aria-label="What to lock in?"
+            />
+          </form>
+          <!-- The Canvas link is set once in script.js (CANVAS_URL) and used by every Canvas logo -->
+          <a class="canvas-link" aria-label="Canvas">
+            <img src="canvas-logo.svg" alt="Canvas logo" />
+          </a>
+        </div>
+
+        <!-- Deadline timeline -->
+        <section
+          class="timeline"
+          id="timeline"
+          aria-labelledby="deadline-title"
+          hidden
+        >
+          <h2 id="deadline-title">Deadline Timeline</h2>
+          <ol id="timeline-list"></ol>
+          <ul
+            class="date-menu"
+            id="date-menu"
+            role="listbox"
+            aria-label="Tasks due on this date"
+            hidden
+          ></ul>
+          <div class="bar" role="presentation"></div>
+        </section>
+
+        <!-- To-do lists -->
+        <section class="todo" aria-labelledby="todo-title">
+          <h2 id="todo-title">To - do Lists</h2>
+          <div class="todo-grid" id="todo-grid">
+            <button
+              class="tile add"
+              id="add-list"
+              type="button"
+              aria-label="Add a new list"
+            >
+              +
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Tasks page (opens when you click a list) -->
+      <main class="main" id="view-list" hidden>
+        <div class="topbar">
+          <div class="top-left">
+            <button
+              class="back-btn"
+              type="button"
+              aria-label="Go back"
+              title="Back"
+            >
+              <svg
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="3.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M16 11 7 20l9 9" />
+                <path d="M7 20h23a11 11 0 0 1 0 22H19" />
+              </svg>
+            </button>
+            <div class="list-pill" id="list-pill"></div>
+          </div>
+          <div class="top-actions">
+            <a
+              class="home-btn"
+              href="#"
+              aria-label="Go to the home page"
+              title="Home"
+            >
+              <svg
+                viewBox="0 0 64 64"
+                fill="currentColor"
+                stroke="currentColor"
+                stroke-width="3"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M32 7 4 33h8v23h14V40h12v16h14V33h8z" />
+              </svg>
+            </a>
+            <a class="canvas-link" aria-label="Open Canvas" title="Canvas"
+              ><img src="canvas-logo.svg" alt=""
+            /></a>
+          </div>
+        </div>
+
+        <section class="todo tasks-section" aria-labelledby="tasks-title">
+          <h2 id="tasks-title">Tasks</h2>
+          <div class="todo-grid" id="task-grid">
+            <button
+              class="tile add"
+              id="add-task"
+              type="button"
+              aria-label="Add a new task"
+            >
+              +
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Task detail page (opens when you click a task tile) -->
+      <main class="main detail" id="view-detail" hidden>
+        <div class="topbar">
+          <div class="pill-row">
+            <button
+              class="back-btn"
+              type="button"
+              aria-label="Go back"
+              title="Back"
+            >
+              <svg
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="3.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M16 11 7 20l9 9" />
+                <path d="M7 20h23a11 11 0 0 1 0 22H19" />
+              </svg>
+            </button>
+            <div class="search-wrap">
+              <input
+                class="list-pill title-input"
+                id="detail-pill"
+                type="text"
+                maxlength="30"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="Type a task to open"
+                role="combobox"
+                aria-label="Search your tasks to open"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="task-suggest"
+              />
+              <ul
+                class="suggest"
+                id="task-suggest"
+                role="listbox"
+                aria-label="Matching tasks"
+                hidden
+              ></ul>
+            </div>
+            <span class="saved" id="saved" aria-live="polite"></span>
+          </div>
+          <div class="top-actions">
+            <a
+              class="home-btn"
+              href="#"
+              aria-label="Go to the home page"
+              title="Home"
+            >
+              <svg
+                viewBox="0 0 64 64"
+                fill="currentColor"
+                stroke="currentColor"
+                stroke-width="3"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M32 7 4 33h8v23h14V40h12v16h14V33h8z" />
+              </svg>
+            </a>
+            <a class="canvas-link" aria-label="Open Canvas" title="Canvas"
+              ><img src="canvas-logo.svg" alt=""
+            /></a>
+          </div>
+        </div>
+
+        <section class="timeline" aria-labelledby="detail-timeline-title">
+          <h2 id="detail-timeline-title">Deadline Timeline</h2>
+          <ol id="detail-timeline-list"></ol>
+          <div class="bar" role="presentation"></div>
+        </section>
+
+        <section class="panel" aria-label="Items">
+          <div class="panel-block">
+            <div class="panel-head">
+              <h3>Ongoing</h3>
+              <button class="add-new" id="add-item" type="button">
+                + Add New
+              </button>
+            </div>
+            <ul class="task-list item-list" id="ongoing-list"></ul>
+          </div>
+          <div class="panel-block">
+            <div class="panel-head"><h3>Completed</h3></div>
+            <ul class="task-list item-list" id="completed-list"></ul>
+          </div>
+        </section>
+      </main>
+
+      <!-- Sidebar -->
+      <aside class="sidebar" id="sidebar-tasks">
+        <section aria-labelledby="today-title">
+          <h2 id="today-title">This Week’s Tasks</h2>
+          <ul class="task-list" id="today-list"></ul>
+        </section>
+
+        <section class="completed" aria-labelledby="done-title">
+          <h2 id="done-title">Completed Task</h2>
+          <ul class="task-list" id="done-list"></ul>
+        </section>
+      </aside>
+
+      <!-- Result summary (shown on the task detail page) -->
+      <aside
+        class="sidebar summary"
+        id="sidebar-summary"
+        aria-labelledby="summary-title"
+        hidden
+      >
+        <h2 id="summary-title">Result Summary</h2>
+
+        <div class="card">
+          <p class="card-label">Remaining Task</p>
+          <p class="card-value" id="remaining">0/0</p>
+          <div class="progress"><span id="progress-fill"></span></div>
+        </div>
+
+        <div class="card">
+          <p class="card-label">Next Deadline</p>
+          <p class="card-value" id="next-date">/</p>
+          <p class="card-sub" id="next-title"></p>
+        </div>
+
+        <div class="card criteria" id="criteria-card">
+          <p class="card-label">Assessment Criteria</p>
+          <div class="donut" id="donut">
+            <button
+              type="button"
+              id="add-criterion"
+              aria-label="Add assessment criterion"
+            >
+              +
+            </button>
+          </div>
+          <ul class="legend" id="legend"></ul>
+        </div>
+      </aside>
+    </div>
+    <dialog id="list-dialog" aria-labelledby="dialog-title">
+      <form id="list-form" method="dialog">
+        <button class="confirm" type="submit" value="ok" aria-label="Add list">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4.5 12.5l5 5 10-11" />
+          </svg>
+        </button>
+        <h3 id="dialog-title">To - do List Title</h3>
+        <input
+          name="name"
+          type="text"
+          maxlength="14"
+          required
+          autofocus
+          placeholder="Add the title of the To - do list"
+          aria-labelledby="dialog-title"
+        />
+        <label class="assess-row" id="assess-row" hidden>
+          <input type="checkbox" id="assess-input" name="assessment" />
+          <span class="radio" aria-hidden="true"></span>
+          <span>Assessment</span>
+        </label>
+        <label class="extra" id="extra-wrap" hidden>
+          <span id="extra-text"></span>
+          <input id="extra-input" name="extra" />
+        </label>
+      </form>
+    </dialog>
+
+    <dialog
+      id="item-dialog"
+      class="item-dialog"
+      data-mode="new"
+      aria-label="Task details"
+    >
+      <form id="item-form" method="dialog" autocomplete="off">
+        <div class="item-top">
+          <button
+            class="item-check"
+            id="item-done"
+            type="button"
+            aria-pressed="false"
+            aria-label="Mark as completed"
+          ></button>
+          <input
+            class="edit-only"
+            id="item-title"
+            type="text"
+            maxlength="30"
+            placeholder="Task title"
+            aria-label="Task title"
+          />
+          <button
+            class="prio-btn edit-only"
+            id="item-prio"
+            type="button"
+            data-prio=""
+            aria-label="Priority colour: none. Click to change"
+          ></button>
+          <button class="confirm" type="submit" aria-label="Save task">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4.5 12.5l5 5 10-11" />
+            </svg>
+          </button>
+        </div>
+
+        <label class="field new-only"
+          ><span class="field-label">Name</span>
+          <input
+            id="item-name"
+            type="text"
+            maxlength="30"
+            placeholder="Type the name of the task"
+          />
+        </label>
+
+        <div class="field">
+          <span class="field-label" id="deadline-label">Deadline</span>
+          <div class="deadline-row">
+            <div class="date-field">
+              <button
+                class="date-btn"
+                id="date-btn"
+                type="button"
+                aria-labelledby="deadline-label date-text"
+              >
+                <span class="date-text" id="date-text"></span>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3.5" y="5" width="17" height="15" rx="3" />
+                  <path d="M8 3v4M16 3v4M3.5 10h17" />
+                </svg>
+              </button>
+              <input
+                id="item-deadline"
+                name="deadline"
+                type="date"
+                tabindex="-1"
+                aria-hidden="true"
+              />
+            </div>
+            <div class="date-field time-field">
+              <button
+                class="date-btn"
+                id="time-btn"
+                type="button"
+                aria-label="Deadline time (optional)"
+              >
+                <span class="date-text" id="time-text"></span>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="8.5" />
+                  <path d="M12 7.5V12l3 2" />
+                </svg>
+              </button>
+              <input id="item-time" name="time" type="hidden" />
+              <div class="time-pop" id="time-pop" hidden>
+                <div class="tp-head">
+                  <span>Enter Time</span>
+                  <button class="tp-clear" id="tp-clear" type="button">
+                    Clear
+                  </button>
+                </div>
+                <div class="tp-row">
+                  <input
+                    class="tp-input"
+                    id="tp-hour"
+                    inputmode="numeric"
+                    maxlength="2"
+                    autocomplete="off"
+                    aria-label="Hour"
+                  />
+                  <span class="tp-colon">:</span>
+                  <input
+                    class="tp-input"
+                    id="tp-min"
+                    inputmode="numeric"
+                    maxlength="2"
+                    autocomplete="off"
+                    aria-label="Minutes"
+                  />
+                  <div class="tp-ampm">
+                    <button
+                      class="tp-ampm-btn"
+                      id="tp-ampm"
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded="false"
+                      aria-label="AM or PM"
+                    >
+                      AM
+                    </button>
+                    <ul class="tp-menu" id="tp-menu" role="listbox" hidden>
+                      <li role="option" data-v="AM">AM</li>
+                      <li role="option" data-v="PM">PM</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <label class="field"
+          ><span class="field-label">Description</span>
+          <textarea
+            id="item-desc"
+            name="desc"
+            rows="1"
+            placeholder="Write the description of the assignment"
+          ></textarea>
+        </label>
+
+        <div class="field">
+          <span class="field-label">Attached File</span>
+          <ul class="files" id="item-files"></ul>
+          <p class="file-msg" id="file-msg" role="alert"></p>
+          <button class="add-file" id="add-file" type="button">
+            + Add file
+          </button>
+          <input id="file-input" type="file" hidden />
+        </div>
+      </form>
+    </dialog>
+
+    <script src="script.js"></script>
+  </body>
+</html>
