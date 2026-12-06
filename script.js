@@ -44,6 +44,29 @@ function load() {
   return empty;
 }
 
+/* ---------- Completed tasks fade out of the sidebar 1 day after being finished ---------- */
+const DAY = 86400000;
+const stillShown = (rec) => !!rec.doneAt && Date.now() - rec.doneAt < DAY;
+// Use this whenever a task is ticked / un-ticked so the finish time is remembered
+function setDone(rec, done) {
+  if (!!rec.done === done) return;
+  rec.done = done;
+  if (done) rec.doneAt = Date.now();
+  else delete rec.doneAt;
+}
+// Tasks finished before this feature existed get their 1 day starting now
+function stampLegacyDone() {
+  let changed = false;
+  [...state.items, ...state.tasks].forEach((r) => {
+    if (r.done && !r.doneAt) {
+      r.doneAt = Date.now();
+      changed = true;
+    }
+  });
+  if (changed) save();
+}
+let expiryTimer;
+
 let savedTimer;
 function flashSaved(ok) {
   const el = $("saved");
@@ -252,15 +275,35 @@ function renderSidebar() {
     .filter((t) => !t.done)
     .forEach((t) => todo.appendChild(row("task", t.id, t.text, false)));
 
-  // Completed: finished tasks from around this week
-  dated
-    .filter((x) => x.item.done && x.n >= -WEEK && x.n < WEEK)
-    .forEach(({ item }) =>
-      done.appendChild(row("item", item.id, item.title, true)),
-    );
-  state.tasks
-    .filter((t) => t.done)
-    .forEach((t) => done.appendChild(row("task", t.id, t.text, true)));
+  // Completed: shown for 1 day after finishing; click the circle again to bring it back
+  const recent = [
+    ...state.items
+      .filter(
+        (i) =>
+          i.done &&
+          stillShown(i) &&
+          state.listTasks.some((t) => t.id === i.taskId),
+      )
+      .map((r) => ({ kind: "item", r, text: r.title })),
+    ...state.tasks
+      .filter((t) => t.done && stillShown(t))
+      .map((r) => ({ kind: "task", r, text: r.text })),
+  ].sort((a, b) => a.r.doneAt - b.r.doneAt);
+  recent.forEach(({ kind, r, text }) =>
+    done.appendChild(row(kind, r.id, text, true)),
+  );
+
+  // Quick-added tasks have no other home, so once their day is up they are removed
+  const before = state.tasks.length;
+  state.tasks = state.tasks.filter((t) => !t.done || stillShown(t));
+  if (state.tasks.length !== before) save();
+
+  // Re-draw the moment the next completed task runs out of time
+  clearTimeout(expiryTimer);
+  if (recent.length) {
+    const next = Math.min(...recent.map((x) => x.r.doneAt + DAY - Date.now()));
+    expiryTimer = setTimeout(renderSidebar, Math.max(1000, next + 500));
+  }
 }
 
 $("task-form").addEventListener("submit", (e) => {
@@ -287,7 +330,7 @@ $("sidebar-tasks").addEventListener("click", (e) => {
     if (isItem) openItemDialog(rec); // click the name to see the task's details
     return;
   }
-  rec.done = !rec.done;
+  setDone(rec, !rec.done);
   save();
   renderSidebar();
   if (isItem) renderHomeTimeline(); // finished tasks leave the deadline timeline
@@ -709,7 +752,7 @@ $("view-detail").addEventListener("click", (e) => {
     return;
   }
 
-  item.done = !item.done;
+  setDone(item, !item.done);
   save();
   li.classList.toggle("done", item.done);
   dot.setAttribute("aria-label", rowLabel(item.title, item.done));
@@ -1308,9 +1351,17 @@ $("item-form").addEventListener("submit", () => {
 
   if (draft.id) {
     const i = state.items.findIndex((x) => x.id === draft.id);
-    if (i >= 0) state.items[i] = { ...state.items[i], ...draft };
+    if (i >= 0) {
+      const wasDone = state.items[i].done;
+      const prevAt = state.items[i].doneAt;
+      state.items[i] = { ...state.items[i], ...draft };
+      if (!draft.done) delete state.items[i].doneAt;
+      else state.items[i].doneAt = wasDone && prevAt ? prevAt : Date.now();
+    }
   } else {
-    state.items.push({ ...draft, id: uid(), taskId });
+    const rec = { ...draft, id: uid(), taskId };
+    if (rec.done) rec.doneAt = Date.now();
+    state.items.push(rec);
   }
   save();
   if (currentTaskId) {
@@ -1493,6 +1544,7 @@ document.querySelectorAll("dialog").forEach((d) =>
 );
 
 /* ---------- Initial render ---------- */
+stampLegacyDone();
 renderSidebar();
 state.lists.forEach(addListEl);
 renderHomeTimeline();
