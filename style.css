@@ -1837,3 +1837,46 @@ div.list-pill:hover {
 .back-btn {
   align-self: flex-start;
 }
+
+/* ---------- Sidebar fix: long task names wrap onto more lines instead of spilling out ---------- */
+/* The list was a grid with an auto-sized column, so it grew as wide as the longest name.
+   A min-width:0 column keeps every row inside the sidebar. */
+.task-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sidebar section {
+  min-width: 0;
+}
+
+/* Sidebar rows grow taller to fit the text */
+.sidebar .task {
+  height: auto;
+  min-height: 4.625rem;
+  padding-top: 0.875rem;
+  padding-bottom: 0.875rem;
+}
+.sidebar .task .label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+/* Strike-through follows the wrapped text instead of one fixed line across the row */
+.sidebar .task.done::after {
+  display: none;
+}
+.sidebar .task.done .label {
+  text-decoration: line-through;
+  text-decoration-color: var(--navy);
+  text-decoration-thickness: 0.0625rem;
+}
+
+@media (max-width: 33.75rem) {
+  .sidebar .task {
+    min-height: 3.75rem;
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+  }
+}
