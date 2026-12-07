@@ -9,11 +9,10 @@ const CHART = [
   "#726ee0",
   "#ec9a45",
 ];
-const PRIOS = ["", "red", "orange", "teal"];
 const MAX_FILE = 30 * 1024 * 1024; // 30 MB per file (files live in the browser's IndexedDB, not localStorage)
 
 // Paste your Canvas link here (e.g. "https://canvas.yourschool.edu") – every Canvas logo will use it
-const CANVAS_URL = "";
+const CANVAS_URL = "https://canvas.polyu.edu.hk/";
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,29 +42,6 @@ function load() {
   }
   return empty;
 }
-
-/* ---------- Completed tasks fade out of the sidebar 1 day after being finished ---------- */
-const DAY = 86400000;
-const stillShown = (rec) => !!rec.doneAt && Date.now() - rec.doneAt < DAY;
-// Use this whenever a task is ticked / un-ticked so the finish time is remembered
-function setDone(rec, done) {
-  if (!!rec.done === done) return;
-  rec.done = done;
-  if (done) rec.doneAt = Date.now();
-  else delete rec.doneAt;
-}
-// Tasks finished before this feature existed get their 1 day starting now
-function stampLegacyDone() {
-  let changed = false;
-  [...state.items, ...state.tasks].forEach((r) => {
-    if (r.done && !r.doneAt) {
-      r.doneAt = Date.now();
-      changed = true;
-    }
-  });
-  if (changed) save();
-}
-let expiryTimer;
 
 let savedTimer;
 function flashSaved(ok) {
@@ -207,35 +183,104 @@ function makeRow({ id, text, done }) {
   return li;
 }
 
+// Chip colour comes from the real due date (same colours as the task dots)
+const COLOR_RANK = { red: 3, orange: 2, teal: 1, grey: 0 };
+const itemColor = (item) =>
+  item.deadline ? dueColor(daysUntil(item.deadline)) : "";
+const strongest = (colors) =>
+  colors.reduce(
+    (a, b) => ((COLOR_RANK[b] || 0) > (COLOR_RANK[a] || 0) ? b : a),
+    "",
+  );
+
+// Month names under the yellow line: one under the first date of every month
+function renderMonths(ol, dates) {
+  const section = ol.parentElement;
+  let row = section.querySelector("ol.months");
+  if (!row) {
+    row = document.createElement("ol");
+    row.className = "months";
+    row.setAttribute("aria-hidden", "true"); // the full date is already in each chip's label
+    section.querySelector(".bar").after(row);
+    ol.addEventListener("scroll", () => {
+      row.scrollLeft = ol.scrollLeft;
+    }); // phones scroll sideways
+  }
+  row.replaceChildren();
+  const monthName = (ym) => {
+    const [y, m] = ym.split("-").map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString("en-GB", {
+      month: "short",
+    });
+  };
+  const yms = [...new Set(dates.map((d) => d.slice(0, 7)))];
+  // plain "Dec" / "Jan"; only add the year if the same month name would appear twice
+  const needYear = new Set(yms.map(monthName)).size < yms.length;
+  let last = "";
+  dates.forEach((d) => {
+    const li = document.createElement("li");
+    const ym = d.slice(0, 7);
+    if (ym !== last) {
+      li.textContent = monthName(ym) + (needYear ? " " + ym.slice(0, 4) : "");
+      last = ym;
+    }
+    row.appendChild(li);
+  });
+}
+
 function fillTimeline(ol, entries, clickable = false) {
   ol.replaceChildren();
-  entries
+  const sorted = entries
     .filter((e) => e.deadline)
-    .sort((a, b) => a.deadline.localeCompare(b.deadline))
-    .forEach((e) => {
-      const li = document.createElement("li");
-      const name = e.name || e.title;
-      li.textContent = Number(e.deadline.slice(8, 10)); // day of month
-      li.title = `${name} – ${e.deadline}`;
-      if (clickable) {
-        // chip opens that task's details
-        li.dataset.id = e.id;
-        li.tabIndex = 0;
-        li.setAttribute("role", "button");
-        li.setAttribute(
-          "aria-label",
-          `Open ${name}, due ${fmtDate(e.deadline)}`,
-        );
-      }
-      ol.appendChild(li);
-    });
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+  sorted.forEach((e) => {
+    const li = document.createElement("li");
+    const name = e.name || e.title;
+    li.textContent = Number(e.deadline.slice(8, 10)); // day of month
+    li.title = `${name} – ${fmtDate(e.deadline)}`;
+    const color = itemColor(e);
+    if (color) li.classList.add("c-" + color);
+    if (clickable) {
+      // chip opens that task's details
+      li.dataset.id = e.id;
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      li.setAttribute("aria-label", `Open ${name}, due ${fmtDate(e.deadline)}`);
+    }
+    ol.appendChild(li);
+  });
+  renderMonths(
+    ol,
+    sorted.map((e) => e.deadline),
+  );
   return ol.children.length;
 }
 
 /* ---------- Home: sidebar "Today's Task" ---------- */
 const WEEK = 7;
-// red = due today (or overdue), orange = under 3 days, teal = under 7 days
-const dueColor = (n) => (n < 1 ? "red" : n < 3 ? "orange" : "teal");
+// n = days left. grey = overdue, red = 0-2 days, orange = 3-4 days, teal = 5-7 days, nothing beyond a week
+const dueColor = (n) =>
+  n < 0 ? "grey" : n <= 2 ? "red" : n <= 4 ? "orange" : n <= WEEK ? "teal" : "";
+
+// The coloured dot with the real number of days left inside (-1, -2 … when overdue)
+function dueDot(deadline) {
+  const n = daysUntil(deadline);
+  const color = dueColor(n);
+  if (!color) return null;
+  const dot = document.createElement("span");
+  dot.className = "prio " + color;
+  dot.textContent = n;
+  const text =
+    n < 0
+      ? `Overdue by ${-n} day${n === -1 ? "" : "s"}`
+      : n === 0
+        ? "Due today"
+        : `${n} day${n === 1 ? "" : "s"} left`;
+  dot.title = text;
+  dot.setAttribute("role", "img");
+  dot.setAttribute("aria-label", text);
+  return dot;
+}
 
 function renderSidebar() {
   const todo = $("today-list");
@@ -262,12 +307,11 @@ function renderSidebar() {
 
   // This week: unfinished tasks due within 7 days, with a colour circle for urgency
   dated
-    .filter((x) => !x.item.done && x.n < WEEK)
-    .forEach(({ item, n }) => {
+    .filter((x) => !x.item.done && x.n <= WEEK)
+    .forEach(({ item }) => {
       const li = row("item", item.id, item.title, false);
-      const dot = document.createElement("span");
-      dot.className = "prio " + dueColor(n);
-      li.appendChild(dot);
+      const dot = dueDot(item.deadline);
+      if (dot) li.appendChild(dot);
       todo.appendChild(li);
     });
   // quick-added tasks have no deadline, so no colour circle
@@ -275,35 +319,15 @@ function renderSidebar() {
     .filter((t) => !t.done)
     .forEach((t) => todo.appendChild(row("task", t.id, t.text, false)));
 
-  // Completed: shown for 1 day after finishing; click the circle again to bring it back
-  const recent = [
-    ...state.items
-      .filter(
-        (i) =>
-          i.done &&
-          stillShown(i) &&
-          state.listTasks.some((t) => t.id === i.taskId),
-      )
-      .map((r) => ({ kind: "item", r, text: r.title })),
-    ...state.tasks
-      .filter((t) => t.done && stillShown(t))
-      .map((r) => ({ kind: "task", r, text: r.text })),
-  ].sort((a, b) => a.r.doneAt - b.r.doneAt);
-  recent.forEach(({ kind, r, text }) =>
-    done.appendChild(row(kind, r.id, text, true)),
-  );
-
-  // Quick-added tasks have no other home, so once their day is up they are removed
-  const before = state.tasks.length;
-  state.tasks = state.tasks.filter((t) => !t.done || stillShown(t));
-  if (state.tasks.length !== before) save();
-
-  // Re-draw the moment the next completed task runs out of time
-  clearTimeout(expiryTimer);
-  if (recent.length) {
-    const next = Math.min(...recent.map((x) => x.r.doneAt + DAY - Date.now()));
-    expiryTimer = setTimeout(renderSidebar, Math.max(1000, next + 500));
-  }
+  // Completed: finished tasks from around this week
+  dated
+    .filter((x) => x.item.done && x.n >= -WEEK && x.n <= WEEK)
+    .forEach(({ item }) =>
+      done.appendChild(row("item", item.id, item.title, true)),
+    );
+  state.tasks
+    .filter((t) => t.done)
+    .forEach((t) => done.appendChild(row("task", t.id, t.text, true)));
 }
 
 $("task-form").addEventListener("submit", (e) => {
@@ -330,7 +354,7 @@ $("sidebar-tasks").addEventListener("click", (e) => {
     if (isItem) openItemDialog(rec); // click the name to see the task's details
     return;
   }
-  setDone(rec, !rec.done);
+  rec.done = !rec.done;
   save();
   renderSidebar();
   if (isItem) renderHomeTimeline(); // finished tasks leave the deadline timeline
@@ -354,18 +378,11 @@ const addListEl = (l) =>
   $("todo-grid").appendChild(makeTile(l.name, l.color, l.id));
 
 function renderHomeTimeline() {
-  const dates = [
-    ...new Set(
-      state.items
-        .filter(
-          (i) =>
-            !i.done &&
-            i.deadline &&
-            state.listTasks.some((t) => t.id === i.taskId),
-        )
-        .map((i) => i.deadline),
-    ),
-  ].sort();
+  const open = state.items.filter(
+    (i) =>
+      !i.done && i.deadline && state.listTasks.some((t) => t.id === i.taskId),
+  );
+  const dates = [...new Set(open.map((i) => i.deadline))].sort();
 
   const ol = $("timeline-list");
   ol.replaceChildren();
@@ -374,12 +391,18 @@ function renderHomeTimeline() {
     li.textContent = Number(d.slice(8, 10)); // day of month
     li.dataset.date = d;
     li.title = fmtDate(d);
+    // several tasks can share a date: show the most urgent colour among them
+    const color = strongest(
+      open.filter((i) => i.deadline === d).map(itemColor),
+    );
+    if (color) li.classList.add("c-" + color);
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.setAttribute("aria-haspopup", "listbox");
     li.setAttribute("aria-label", `${fmtDate(d)} – choose a task`);
     ol.appendChild(li);
   });
+  renderMonths(ol, dates);
   $("timeline").hidden = dates.length === 0;
   closeDateMenu();
 }
@@ -523,34 +546,74 @@ document.addEventListener("click", (e) => {
 });
 window.addEventListener("resize", closeDateMenu);
 
-/* Click a list to open it; double-click it for a Rename / Delete menu over it */
-const listMenu = document.createElement("div");
-listMenu.className = "list-menu";
-listMenu.setAttribute("role", "menu");
-listMenu.hidden = true;
-listMenu.innerHTML =
-  '<button type="button" role="menuitem" data-act="rename">Rename</button>' +
-  '<button type="button" role="menuitem" data-act="delete" class="danger">Delete</button>';
-$("todo-grid").appendChild(listMenu);
+/* Click a tile to open it; double-click it for a Rename / Delete menu over it.
+   Used for the lists on the home page and for the tasks on a list page. */
+function attachTileMenu(grid, { open, rename, remove }) {
+  const menu = document.createElement("div");
+  menu.className = "list-menu";
+  menu.setAttribute("role", "menu");
+  menu.hidden = true;
+  menu.innerHTML =
+    '<button type="button" role="menuitem" data-act="rename">Rename</button>' +
+    '<button type="button" role="menuitem" data-act="delete" class="danger">Delete</button>';
+  grid.appendChild(menu);
 
-let listMenuId = null;
+  let menuId = null;
+  let clickTimer;
+
+  const close = () => {
+    menu.hidden = true;
+    menuId = null;
+  };
+  const show = (tile) => {
+    menuId = tile.dataset.id;
+    menu.hidden = false;
+    const w = Math.round(tile.offsetWidth * 0.72); // a bit narrower and taller than the tile
+    menu.style.width = w + "px";
+    menu.style.minHeight = tile.offsetHeight + 28 + "px";
+    menu.style.left = tile.offsetLeft + (tile.offsetWidth - w) / 2 + "px";
+    menu.style.top = tile.offsetTop - 14 + "px";
+  };
+
+  grid.addEventListener("click", (e) => {
+    const tile = e.target.closest(".tile:not(.add)");
+    if (!tile) return;
+    clearTimeout(clickTimer);
+    if (e.detail > 1) return; // part of a double-click: don't open it
+    clickTimer = setTimeout(() => {
+      close();
+      open(tile.dataset.id);
+    }, 250);
+  });
+  grid.addEventListener("dblclick", (e) => {
+    const tile = e.target.closest(".tile:not(.add)");
+    if (!tile) return;
+    clearTimeout(clickTimer);
+    show(tile);
+  });
+  menu.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const id = menuId;
+    close();
+    if (btn.dataset.act === "rename") rename(id);
+    else remove(id);
+  });
+  document.addEventListener("click", (e) => {
+    if (
+      !e.target.closest(".list-menu") &&
+      !e.target.closest(`#${grid.id} .tile`)
+    )
+      close();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") close();
+  });
+  window.addEventListener("resize", close);
+  window.addEventListener("hashchange", close);
+}
+
 let renameId = null;
-let listClickTimer;
-
-function closeListMenu() {
-  listMenu.hidden = true;
-  listMenuId = null;
-}
-
-function openListMenu(tile) {
-  listMenuId = tile.dataset.id;
-  listMenu.hidden = false;
-  const w = Math.round(tile.offsetWidth * 0.72); // a bit narrower and taller than the tile
-  listMenu.style.width = w + "px";
-  listMenu.style.minHeight = tile.offsetHeight + 28 + "px";
-  listMenu.style.left = tile.offsetLeft + (tile.offsetWidth - w) / 2 + "px";
-  listMenu.style.top = tile.offsetTop - 14 + "px";
-}
 
 function deleteList(id) {
   const list = state.lists.find((l) => l.id === id);
@@ -573,47 +636,37 @@ function deleteList(id) {
   save();
 }
 
-$("todo-grid").addEventListener("click", (e) => {
-  const tile = e.target.closest(".tile:not(.add)");
-  if (!tile) return;
-  clearTimeout(listClickTimer);
-  if (e.detail > 1) return; // part of a double-click: don't open the list
-  listClickTimer = setTimeout(() => {
-    closeListMenu();
-    location.hash = "list-" + tile.dataset.id;
-  }, 250);
+function deleteTask(id) {
+  const task = state.listTasks.find((t) => t.id === id);
+  if (!task) return;
+  if (!confirm(`Delete "${task.title}" and everything inside it?`)) return;
+  state.items
+    .filter((i) => i.taskId === id)
+    .forEach((i) => (i.files || []).forEach((f) => f.id && deleteFile(f.id)));
+  state.items = state.items.filter((i) => i.taskId !== id);
+  state.criteria = state.criteria.filter((c) => c.taskId !== id);
+  state.listTasks = state.listTasks.filter((t) => t.id !== id);
+  const tile = $("task-grid").querySelector(`.tile[data-id="${id}"]`);
+  if (tile) tile.remove();
+  renderHomeTimeline();
+  renderSidebar();
+  save();
+}
+
+attachTileMenu($("todo-grid"), {
+  open: (id) => (location.hash = "list-" + id),
+  rename: (id) => openDialog("rename", id),
+  remove: deleteList,
 });
-$("todo-grid").addEventListener("dblclick", (e) => {
-  const tile = e.target.closest(".tile:not(.add)");
-  if (!tile) return;
-  clearTimeout(listClickTimer);
-  openListMenu(tile);
+attachTileMenu($("task-grid"), {
+  open: (id) => (location.hash = "task-" + id),
+  rename: (id) => openDialog("renameTask", id),
+  remove: deleteTask,
 });
-listMenu.addEventListener("click", (e) => {
-  const btn = e.target.closest("button");
-  if (!btn) return;
-  const id = listMenuId;
-  closeListMenu();
-  if (btn.dataset.act === "rename") openDialog("rename", id);
-  else deleteList(id);
-});
-document.addEventListener("click", (e) => {
-  if (!e.target.closest(".list-menu") && !e.target.closest("#todo-grid .tile"))
-    closeListMenu();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeListMenu();
-});
-window.addEventListener("resize", closeListMenu);
 
 /* ---------- List page: task tiles ---------- */
 const addListTaskEl = (t) =>
   $("task-grid").appendChild(makeTile(t.title, t.color, t.id));
-
-$("task-grid").addEventListener("click", (e) => {
-  const tile = e.target.closest(".tile:not(.add)");
-  if (tile) location.hash = "task-" + tile.dataset.id;
-});
 
 function showList(list) {
   currentListId = list.id;
@@ -634,10 +687,9 @@ function makeItemRow(item) {
   label.tabIndex = 0;
   label.setAttribute("role", "button");
   label.title = "Open details";
-  if (item.priority) {
-    const p = document.createElement("span");
-    p.className = "prio " + item.priority;
-    li.appendChild(p);
+  if (!item.done && item.deadline) {
+    const dot = dueDot(item.deadline);
+    if (dot) li.appendChild(dot);
   }
   return li;
 }
@@ -752,7 +804,7 @@ $("view-detail").addEventListener("click", (e) => {
     return;
   }
 
-  setDone(item, !item.done);
+  item.done = !item.done;
   save();
   li.classList.toggle("done", item.done);
   dot.setAttribute("aria-label", rowLabel(item.title, item.done));
@@ -869,14 +921,16 @@ function searchPool() {
   return [...tasks, ...items, ...lists];
 }
 
-function findClosest(query, limit = 6) {
-  const pool = searchPool();
-  if (!norm(query))
-    return pool.filter((p) => p.kind === "task").slice(0, limit);
-  return pool
+const MIN_SCORE = 40; // ignore weak matches
+function findClosest(query, limit = 5) {
+  if (!norm(query)) return [];
+  const scored = searchPool()
     .map((p) => ({ p, s: matchScore(query, p.title) }))
-    .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s || a.p.title.localeCompare(b.p.title))
+    .filter((x) => x.s >= MIN_SCORE)
+    .sort((a, b) => b.s - a.s || a.p.title.localeCompare(b.p.title));
+  const best = scored.length ? scored[0].s : 0;
+  return scored
+    .filter((x) => x.s >= best * 0.55) // keep what is close to the best match
     .slice(0, limit)
     .map((x) => x.p);
 }
@@ -903,8 +957,13 @@ function closeSuggest() {
 }
 
 function renderSuggest() {
-  results = findClosest(typed ? pill.value : "");
+  results = findClosest(pill.value);
   suggest.replaceChildren();
+  const seen = {};
+  results.forEach((r) => {
+    const k = r.title.toLowerCase();
+    seen[k] = (seen[k] || 0) + 1;
+  });
   if (!results.length) {
     const li = document.createElement("li");
     li.className = "none";
@@ -918,12 +977,16 @@ function renderSuggest() {
     li.dataset.index = i;
     const name = document.createElement("strong");
     name.textContent = r.title;
-    const ctx = document.createElement("small");
-    ctx.textContent = r.ctx;
-    li.append(name, ctx);
+    li.append(name);
+    if (seen[r.title.toLowerCase()] > 1) {
+      // same name twice: say where each one lives
+      const ctx = document.createElement("small");
+      ctx.textContent = r.ctx;
+      li.append(ctx);
+    }
     suggest.appendChild(li);
   });
-  active = results.length && typed ? 0 : -1; // best match is pre-selected once you type
+  active = results.length ? 0 : -1; // best match is pre-selected
   markActive();
   suggest.hidden = false;
   pill.setAttribute("aria-expanded", "true");
@@ -949,12 +1012,13 @@ function chooseResult(i) {
 
 pill.addEventListener("focus", () => {
   typed = false;
-  pill.select();
-  renderSuggest();
+  pill.select(); // the first letter you type replaces the name – clicking alone shows nothing
+  closeSuggest();
 });
 pill.addEventListener("input", () => {
   typed = true;
-  renderSuggest();
+  if (pill.value.trim()) renderSuggest();
+  else closeSuggest(); // text cleared: nothing to suggest
 });
 pill.addEventListener("blur", () => {
   closeSuggest();
@@ -964,7 +1028,10 @@ pill.addEventListener("blur", () => {
 pill.addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    if (suggest.hidden) renderSuggest();
+    if (suggest.hidden) {
+      if (!typed || !pill.value.trim()) return; // only suggest once something was typed
+      renderSuggest();
+    }
     if (!results.length) return;
     active =
       (active + (e.key === "ArrowDown" ? 1 : -1) + results.length) %
@@ -972,7 +1039,7 @@ pill.addEventListener("keydown", (e) => {
     markActive();
   } else if (e.key === "Enter") {
     e.preventDefault();
-    chooseResult(active >= 0 ? active : 0);
+    if (!suggest.hidden) chooseResult(active >= 0 ? active : 0);
   } else if (e.key === "Escape") {
     pill.blur();
   }
@@ -1037,6 +1104,16 @@ function showDateText() {
   const t = $("date-text");
   t.textContent = v ? fmtLong(v) : "Choose the date";
   t.classList.toggle("placeholder", !v);
+  showDueDot();
+}
+function showDueDot() {
+  // small coloured dot after the title: how close the deadline is (same colours as everywhere else)
+  const box = $("item-due");
+  box.replaceChildren();
+  const v = $("item-deadline").value;
+  if (!v || (draft && draft.done)) return;
+  const dot = dueDot(v);
+  if (dot) box.appendChild(dot);
 }
 function showTimeText() {
   // "2:30 PM", or a placeholder when no time is set
@@ -1218,12 +1295,10 @@ function syncDraft() {
   const done = $("item-done");
   done.classList.toggle("on", draft.done);
   done.setAttribute("aria-pressed", String(draft.done));
-  const prio = $("item-prio");
-  prio.dataset.prio = draft.priority;
-  prio.setAttribute(
-    "aria-label",
-    `Priority colour: ${draft.priority || "none"}. Click to change`,
-  );
+  showDueDot();
+
+  // one attached file at a time: the "Choose file" button comes back once it is removed
+  $("add-file").hidden = draft.files.length > 0;
 
   const ul = $("item-files");
   ul.replaceChildren();
@@ -1291,10 +1366,6 @@ $("item-done").addEventListener("click", () => {
   draft.done = !draft.done;
   syncDraft();
 });
-$("item-prio").addEventListener("click", () => {
-  draft.priority = PRIOS[(PRIOS.indexOf(draft.priority) + 1) % PRIOS.length];
-  syncDraft();
-});
 
 $("add-file").addEventListener("click", () => $("file-input").click());
 $("file-input").addEventListener("change", async (e) => {
@@ -1322,11 +1393,11 @@ $("file-input").addEventListener("change", async (e) => {
     msg.textContent =
       "Couldn't store this file – your browser's storage may be full or blocked.";
     btn.disabled = false;
-    btn.textContent = "+ Add file";
+    btn.textContent = "Choose file";
     return;
   }
   btn.disabled = false;
-  btn.textContent = "+ Add file";
+  btn.textContent = "Choose file";
   if (!draft) {
     deleteFile(entry.id);
     return;
@@ -1351,17 +1422,9 @@ $("item-form").addEventListener("submit", () => {
 
   if (draft.id) {
     const i = state.items.findIndex((x) => x.id === draft.id);
-    if (i >= 0) {
-      const wasDone = state.items[i].done;
-      const prevAt = state.items[i].doneAt;
-      state.items[i] = { ...state.items[i], ...draft };
-      if (!draft.done) delete state.items[i].doneAt;
-      else state.items[i].doneAt = wasDone && prevAt ? prevAt : Date.now();
-    }
+    if (i >= 0) state.items[i] = { ...state.items[i], ...draft };
   } else {
-    const rec = { ...draft, id: uid(), taskId };
-    if (rec.done) rec.doneAt = Date.now();
-    state.items.push(rec);
+    state.items.push({ ...draft, id: uid(), taskId });
   }
   save();
   if (currentTaskId) {
@@ -1434,13 +1497,17 @@ const MODES = {
     placeholder: "Add the title of the To - do list",
   },
   task: {
-    title: "Task Name",
+    title: "Group Name",
     placeholder: "Add the name of the grouping",
     assessment: true,
   },
   rename: {
     title: "Rename List",
     placeholder: "Add the new title of the To - do list",
+  },
+  renameTask: {
+    title: "Rename Group",
+    placeholder: "Add the new name of the grouping",
   },
   criterion: {
     title: "Assessment Criterion",
@@ -1457,9 +1524,11 @@ function openDialog(mode, targetId = null) {
   $("dialog-title").textContent = cfg.title;
   const nameInput = dialog.querySelector("input[name=name]");
   nameInput.placeholder = cfg.placeholder;
-  if (mode === "rename") {
-    const l = state.lists.find((x) => x.id === targetId);
-    nameInput.value = l ? l.name : "";
+  if (mode === "rename" || mode === "renameTask") {
+    const rec = (mode === "rename" ? state.lists : state.listTasks).find(
+      (x) => x.id === targetId,
+    );
+    nameInput.value = rec ? rec.name || rec.title : "";
   }
   $("assess-row").hidden = !cfg.assessment; // "Assessment" option only when adding a task
   $("assess-input").checked = false;
@@ -1509,6 +1578,17 @@ $("list-form").addEventListener("submit", (e) => {
       }
       renderHomeTimeline();
     }
+  } else if (dialogMode === "renameTask" && renameId) {
+    const t = state.listTasks.find((x) => x.id === renameId);
+    if (t) {
+      t.title = name;
+      const tile = $("task-grid").querySelector(`.tile[data-id="${renameId}"]`);
+      if (tile) {
+        tile.title = name;
+        tile.querySelector("span").textContent = name;
+      }
+      renderSidebar();
+    }
   } else if (dialogMode === "task" && currentListId) {
     const n = state.listTasks.filter((t) => t.listId === currentListId).length;
     const t = {
@@ -1529,6 +1609,13 @@ $("list-form").addEventListener("submit", (e) => {
 });
 dialog.addEventListener("close", () => $("list-form").reset());
 
+// The X button closes its popup without saving
+document
+  .querySelectorAll("dialog .close-btn")
+  .forEach((btn) =>
+    btn.addEventListener("click", () => btn.closest("dialog").close()),
+  );
+
 // Click outside a popup card (on the backdrop) to cancel
 document.querySelectorAll("dialog").forEach((d) =>
   d.addEventListener("click", (e) => {
@@ -1544,7 +1631,6 @@ document.querySelectorAll("dialog").forEach((d) =>
 );
 
 /* ---------- Initial render ---------- */
-stampLegacyDone();
 renderSidebar();
 state.lists.forEach(addListEl);
 renderHomeTimeline();
@@ -1559,17 +1645,41 @@ document.querySelectorAll(".canvas-link").forEach((a) => {
   a.rel = "noopener";
 });
 
-// Back = the page you were just on. If you opened this page directly (no history yet),
-// go up one level instead: task -> its list -> home.
-let appNav = false; // true once you've moved between pages inside the app
-let skipNav = false; // our own "go up one level" shouldn't count as that
+// Back = the page you were just on. Every page we navigate to is tagged with a position
+// number in the browser history, so we know whether there is a previous page of ours to go
+// back to. If not (you opened this page directly), go up one level instead:
+// task -> its list -> home.
+let navIdx = 0; // how many of our own pages sit behind the current one
+let skipNav = false; // our own "go up one level" shouldn't count as a new page
+let tagFailed = false;
+const tagEntry = () => {
+  try {
+    history.replaceState({ idx: navIdx }, "");
+  } catch (err) {
+    tagFailed = true; // some browsers block this on local files
+  }
+};
+if (history.state && typeof history.state.idx === "number")
+  navIdx = history.state.idx;
+else tagEntry();
 window.addEventListener("hashchange", () => {
-  if (skipNav) skipNav = false;
-  else appNav = true;
+  const s = history.state;
+  if (tagFailed) {
+    navIdx = skipNav ? 0 : 1; // can't count pages: just know whether we've moved at all
+    skipNav = false;
+  } else if (skipNav) {
+    skipNav = false;
+    tagEntry();
+  } else if (s && typeof s.idx === "number") {
+    navIdx = s.idx; // the browser's Back / Forward button
+  } else {
+    navIdx += 1; // a new page
+    tagEntry();
+  }
 });
 document.querySelectorAll(".back-btn").forEach((btn) =>
   btn.addEventListener("click", () => {
-    if (appNav) {
+    if (navIx > 0) {
       history.back();
       return;
     }
