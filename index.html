@@ -79,6 +79,16 @@
             </button>
           </div>
         </section>
+        <!-- Quick tasks: to-dos that don't belong to a group -->
+        <section class="quick" aria-labelledby="quick-title">
+          <div class="quick-head">
+            <h2 id="quick-title">Quick Tasks</h2>
+            <button class="add-new" id="add-quick" type="button">
+              + Add New
+            </button>
+          </div>
+          <ul class="task-list quick-list" id="quick-list"></ul>
+        </section>
       </main>
 
       <!-- Tasks page (opens when you click a list) -->
@@ -362,8 +372,14 @@
           </button>
         </div>
 
-        <label class="field new-only"
-          ><span class="field-label">Name</span>
+        <label class="field group-field" id="f-group"
+          ><span class="field-label">Group</span>
+          <select id="item-group" name="group">
+            <option value="">Classify into a group if any</option>
+          </select>
+        </label>
+        <label class="field new-only" id="f-name"
+          ><span class="field-label" id="name-label">Name</span>
           <input
             id="item-name"
             type="text"
@@ -372,7 +388,7 @@
           />
         </label>
 
-        <div class="field">
+        <div class="field" id="f-deadline">
           <span class="field-label" id="deadline-label">Deadline</span>
           <div class="deadline-row">
             <div class="date-field">
@@ -473,7 +489,7 @@
           </div>
         </div>
 
-        <label class="field"
+        <label class="field" id="f-desc"
           ><span class="field-label">Description</span>
           <textarea
             id="item-desc"
@@ -483,7 +499,7 @@
           ></textarea>
         </label>
 
-        <div class="field">
+        <div class="field" id="f-files">
           <span class="field-label">Attached File</span>
           <ul class="files" id="item-files"></ul>
           <p class="file-msg" id="file-msg" role="alert"></p>
