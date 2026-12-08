@@ -2131,3 +2131,109 @@ dialog,
     width: auto;
   }
 }
+
+/* ---------- Home: Quick Tasks ---------- */
+.quick {
+  margin: 6.25rem 0 0 1.25rem;
+}
+.quick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.quick-list {
+  margin-top: 1.5rem;
+}
+.quick-list:empty {
+  margin-top: 0;
+}
+.task.quick {
+  background: transparent;
+  border: 0.0625rem solid var(--navy);
+  border-radius: 1.75rem;
+  cursor: pointer;
+}
+.task.quick .label {
+  flex: 0 1 auto;
+}
+.task.quick:hover {
+  background: rgba(26, 58, 99, 0.05);
+}
+
+/* ---------- Task popup: opened from Quick Tasks (Group, Title, Description, Deadline, File) ---------- */
+#item-form {
+  display: flex;
+  flex-direction: column;
+}
+.item-dialog[data-mode="new"] .group-field {
+  display: none; /* inside a group page the group is already known */
+}
+.item-dialog[data-mode="quick"] .edit-only,
+.item-dialog[data-mode="quick"] .item-top {
+  display: none;
+}
+.item-dialog[data-mode="quick"] #f-group {
+  order: 1;
+  margin-top: 0;
+}
+.item-dialog[data-mode="quick"] #f-name {
+  order: 2;
+}
+.item-dialog[data-mode="quick"] #f-desc {
+  order: 3;
+}
+.item-dialog[data-mode="quick"] #f-deadline {
+  order: 4;
+}
+.item-dialog[data-mode="quick"] #f-files {
+  order: 5;
+}
+.item-dialog[data-mode="quick"] .save-btn {
+  order: 6;
+}
+
+/* the quick form uses the same navy outlines as the new-task form */
+.item-dialog[data-mode="quick"] .field input[type="text"],
+.item-dialog[data-mode="quick"] textarea,
+.item-dialog[data-mode="quick"] .date-btn,
+.item-dialog[data-mode="quick"] .field select {
+  border: 0.09375rem solid var(--navy);
+}
+.item-dialog[data-mode="quick"] .date-btn svg {
+  color: var(--navy);
+}
+
+/* Group dropdown */
+.item-dialog .field select {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 1rem 3.25rem 1rem 1.375rem;
+  appearance: none;
+  border: 0.125rem solid #c9d3e3;
+  border-radius: 1.125rem;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231a3a63' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 1.25rem center / 1rem;
+  color: var(--navy);
+  font:
+    500 1.25rem "Montserrat",
+    sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.item-dialog .field select.select-empty {
+  color: #8b97ad;
+  font-style: italic;
+  font-weight: 400;
+}
+.item-dialog .field select option {
+  color: var(--navy);
+  font-style: normal;
+  font-weight: 500;
+}
+.item-dialog .field select:focus {
+  outline: 0.1875rem solid rgba(73, 171, 240, 0.5);
+  outline-offset: 0.125rem;
+}
