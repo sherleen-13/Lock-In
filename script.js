@@ -1813,7 +1813,7 @@ window.addEventListener("hashchange", () => {
 });
 document.querySelectorAll(".back-btn").forEach((btn) =>
   btn.addEventListener("click", () => {
-    if (navIx > 0) {
+    if (navIdx > 0) {
       history.back();
       return;
     }
