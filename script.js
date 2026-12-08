@@ -35,8 +35,28 @@ function load() {
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (s && Array.isArray(s.lists) && Array.isArray(s.tasks))
-      return { ...empty, ...s };
+    if (s && Array.isArray(s.lists) && Array.isArray(s.tasks)) {
+      const st = { ...empty, ...s };
+      // quick tasks are now ungrouped items (taskId ""), so they can have a deadline, description and file too
+      if (st.tasks.length) {
+        st.items = [
+          ...st.items,
+          ...st.tasks.map((t) => ({
+            id: t.id,
+            taskId: "",
+            title: t.text,
+            deadline: "",
+            time: "",
+            desc: "",
+            priority: "",
+            done: !!t.done,
+            files: [],
+          })),
+        ];
+        st.tasks = [];
+      }
+      return st;
+    }
   } catch (err) {
     /* storage unavailable or corrupt: start empty */
   }
@@ -301,7 +321,10 @@ function renderSidebar() {
   };
 
   const dated = state.items
-    .filter((i) => i.deadline && state.listTasks.some((t) => t.id === i.taskId))
+    .filter(
+      (i) =>
+        i.deadline && (!i.taskId || state.listTasks.some((t) => t.id === i.taskId)),
+    )
     .map((item) => ({ item, n: daysUntil(item.deadline) }))
     .sort((a, b) => a.item.deadline.localeCompare(b.item.deadline));
 
@@ -314,10 +337,10 @@ function renderSidebar() {
       if (dot) li.appendChild(dot);
       todo.appendChild(li);
     });
-  // quick-added tasks have no deadline, so no colour circle
-  state.tasks
-    .filter((t) => !t.done)
-    .forEach((t) => todo.appendChild(row("task", t.id, t.text, false)));
+  // quick tasks without a deadline have no colour circle
+  state.items
+    .filter((i) => !i.taskId && !i.deadline && !i.done)
+    .forEach((i) => todo.appendChild(row("item", i.id, i.title, false)));
 
   // Completed: finished tasks from around this week
   dated
@@ -325,9 +348,9 @@ function renderSidebar() {
     .forEach(({ item }) =>
       done.appendChild(row("item", item.id, item.title, true)),
     );
-  state.tasks
-    .filter((t) => t.done)
-    .forEach((t) => done.appendChild(row("task", t.id, t.text, true)));
+  state.items
+    .filter((i) => !i.taskId && !i.deadline && i.done)
+    .forEach((i) => done.appendChild(row("item", i.id, i.title, true)));
 }
 
 $("task-form").addEventListener("submit", (e) => {
@@ -335,29 +358,37 @@ $("task-form").addEventListener("submit", (e) => {
   const input = $("task-input");
   const text = input.value.trim();
   if (!text) return;
-  const task = { id: uid(), text, done: false };
-  state.tasks.push(task);
+  state.items.push({
+    id: uid(),
+    taskId: "",
+    title: text,
+    deadline: "",
+    time: "",
+    desc: "",
+    priority: "",
+    done: false,
+    files: [],
+  });
   save();
   renderSidebar();
+  renderQuickTasks();
   input.value = "";
 });
 
 $("sidebar-tasks").addEventListener("click", (e) => {
   const li = e.target.closest(".task");
   if (!li) return;
-  const isItem = li.dataset.kind === "item";
-  const rec = (isItem ? state.items : state.tasks).find(
-    (t) => t.id === li.dataset.id,
-  );
+  const rec = state.items.find((t) => t.id === li.dataset.id);
   if (!rec) return;
   if (!e.target.closest(".dot")) {
-    if (isItem) openItemDialog(rec); // click the name to see the task's details
+    openItemDialog(rec); // click the name to see the task's details
     return;
   }
   rec.done = !rec.done;
   save();
   renderSidebar();
-  if (isItem) renderHomeTimeline(); // finished tasks leave the deadline timeline
+  renderQuickTasks();
+  renderHomeTimeline(); // finished tasks leave the deadline timeline
 });
 $("sidebar-tasks").addEventListener("keydown", (e) => {
   if (
@@ -373,6 +404,49 @@ $("sidebar-tasks").addEventListener("keydown", (e) => {
   }
 });
 
+/* ---------- Home: Quick Tasks (tasks that don't belong to a group) ---------- */
+function renderQuickTasks() {
+  const ul = $("quick-list");
+  ul.replaceChildren();
+  state.items
+    .filter((i) => !i.taskId && !i.done)
+    .forEach((item) => {
+      const li = makeRow({ id: item.id, text: item.title, done: false });
+      li.classList.add("quick");
+      const label = li.querySelector(".label");
+      label.tabIndex = 0;
+      label.setAttribute("role", "button");
+      label.title = "Open details";
+      const dot = item.deadline && dueDot(item.deadline);
+      if (dot) li.appendChild(dot);
+      ul.appendChild(li);
+    });
+}
+$("quick-list").addEventListener("click", (e) => {
+  const li = e.target.closest(".task");
+  const item = li && state.items.find((i) => i.id === li.dataset.id);
+  if (!item) return;
+  if (!e.target.closest(".dot")) {
+    openItemDialog(item); // click the name to see / edit its details
+    return;
+  }
+  item.done = true; // ticking it moves it to the sidebar's Completed list
+  save();
+  renderQuickTasks();
+  renderSidebar();
+  renderHomeTimeline();
+});
+$("quick-list").addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".task .label")) {
+    e.preventDefault();
+    const item = state.items.find(
+      (i) => i.id === e.target.closest(".task").dataset.id,
+    );
+    if (item) openItemDialog(item);
+  }
+});
+$("add-quick").addEventListener("click", () => openItemDialog(null));
+
 /* ---------- Home: lists + deadline timeline ---------- */
 const addListEl = (l) =>
   $("todo-grid").appendChild(makeTile(l.name, l.color, l.id));
@@ -380,7 +454,9 @@ const addListEl = (l) =>
 function renderHomeTimeline() {
   const open = state.items.filter(
     (i) =>
-      !i.done && i.deadline && state.listTasks.some((t) => t.id === i.taskId),
+      !i.done &&
+      i.deadline &&
+      (!i.taskId || state.listTasks.some((t) => t.id === i.taskId)),
   );
   const dates = [...new Set(open.map((i) => i.deadline))].sort();
 
@@ -432,13 +508,17 @@ function openDateMenu(chip) {
     .filter((i) => !i.done && i.deadline === date)
     .flatMap((item) => {
       const task = state.listTasks.find((t) => t.id === item.taskId);
-      if (!task) return [];
-      const list = state.lists.find((l) => l.id === task.listId);
+      if (item.taskId && !task) return [];
+      const list = task && state.lists.find((l) => l.id === task.listId);
       return [
         {
           item,
           task,
-          ctx: [item.time && fmtTime(item.time), task.title, list && list.name]
+          ctx: [
+            item.time && fmtTime(item.time),
+            task ? task.title : "Quick task",
+            list && list.name,
+          ]
             .filter(Boolean)
             .join(" · "),
         },
@@ -900,6 +980,10 @@ function searchPool() {
   }));
   const items = state.items.flatMap((i) => {
     const t = state.listTasks.find((x) => x.id === i.taskId);
+    if (!i.taskId)
+      return [
+        { kind: "item", id: i.id, taskId: "", title: i.title, ctx: "Quick task" },
+      ];
     return t
       ? [
           {
@@ -941,6 +1025,13 @@ let results = [];
 let active = -1;
 let typed = false;
 let pendingItem = null; // item to open after jumping to its task
+
+function goQuick(itemId) {
+  // a quick task lives on the home page: go there, then pop up its details
+  pendingItem = itemId;
+  if (location.hash === "" || location.hash === "#") route();
+  else location.hash = "";
+}
 
 function goTask(taskId, itemId) {
   pendingItem = itemId || null;
@@ -1007,6 +1098,7 @@ function chooseResult(i) {
   closeSuggest();
   pill.blur();
   if (r.kind === "list") location.hash = "list-" + r.id;
+  else if (r.kind === "item" && !r.taskId) goQuick(r.id);
   else goTask(r.taskId, r.kind === "item" ? r.id : null);
 }
 
@@ -1072,9 +1164,18 @@ function openItemDialog(item) {
   $("item-time").value = draft.time || "";
   $("item-desc").value = draft.desc || "";
   $("item-name").value = draft.title;
-  // New task = the "Name" form; tapping an existing task = the details view with the big title
+  // New task in a group = "Name" form; new Quick Task = Group + Title form; tapping a task = details view
   const isNew = !draft.id;
-  idlg.dataset.mode = isNew ? "new" : "edit";
+  const quick = isNew && !currentTaskId;
+  idlg.dataset.mode = !isNew ? "edit" : quick ? "quick" : "new";
+  $("name-label").textContent = quick ? "Title" : "Name";
+  $("item-name").placeholder = quick
+    ? "Add the title of the assignment"
+    : "Type the name of the task";
+  $("item-desc").placeholder = quick
+    ? "Add the description of the assignment"
+    : "Write the description of the assignment";
+  fillGroupSelect(draft.taskId);
   $("item-name").required = isNew;
   $("item-title").required = !isNew;
   showDateText();
@@ -1089,6 +1190,20 @@ function openItemDialog(item) {
   autosize($("item-desc"));
   if (isNew) $("item-name").focus();
 }
+
+function fillGroupSelect(selected) {
+  const sel = $("item-group");
+  sel.replaceChildren(new Option("Classify into a group if any", ""));
+  const listName = Object.fromEntries(state.lists.map((l) => [l.id, l.name]));
+  state.listTasks.forEach((t) =>
+    sel.appendChild(new Option(`${t.title} · ${listName[t.listId] || ""}`, t.id)),
+  );
+  sel.value = selected || "";
+  sel.classList.toggle("select-empty", !sel.value);
+}
+$("item-group").addEventListener("change", (e) =>
+  e.target.classList.toggle("select-empty", !e.target.value),
+);
 
 const fmtLong = (iso) => {
   const [y, m, d] = iso.split("-").map(Number);
@@ -1410,11 +1525,14 @@ $("file-input").addEventListener("change", async (e) => {
 
 $("item-form").addEventListener("submit", () => {
   const title = (draft.id ? $("item-title") : $("item-name")).value.trim();
-  const taskId = draft.id ? draft.taskId : currentTaskId; // popup can also open from the home page
-  if (!title || !taskId) return;
+  const mode = idlg.dataset.mode;
+  // new inside a group page -> that group; otherwise whatever the Group dropdown says ("" = quick task)
+  const taskId = mode === "new" ? currentTaskId : $("item-group").value;
+  if (!title || (mode === "new" && !taskId)) return;
   draftSaved = true;
   Object.assign(draft, {
     title,
+    taskId,
     deadline: $("item-deadline").value,
     time: $("item-deadline").value ? $("item-time").value : "", // a time needs a date
     desc: $("item-desc").value.trim(),
@@ -1431,9 +1549,10 @@ $("item-form").addEventListener("submit", () => {
     renderItems();
     refreshDetail();
   } else {
-    renderHomeTimeline(); // opened from the home timeline: refresh its dates
+    renderHomeTimeline(); // opened from the home page: refresh its dates
   }
   renderSidebar();
+  renderQuickTasks();
 });
 idlg.addEventListener("close", () => {
   closeTimePop();
@@ -1474,7 +1593,10 @@ function route() {
   if (view !== "list" && view !== "detail") currentListId = null;
   if (view !== "detail") currentTaskId = null;
 
-  if (view === "home") renderHomeTimeline(); // picks up any deadline changes made on task pages
+  if (view === "home") {
+    renderHomeTimeline(); // picks up any deadline changes made on task pages
+    renderQuickTasks();
+  }
   if (view !== "detail") renderSidebar(); // keeps "This Week's Tasks" up to date
   $("view-home").hidden = view !== "home";
   $("view-list").hidden = view !== "list";
@@ -1482,7 +1604,7 @@ function route() {
   $("sidebar-tasks").hidden = view === "detail";
   $("sidebar-summary").hidden = view !== "detail";
 
-  if (view === "detail" && pendingItem) {
+  if ((view === "detail" || view === "home") && pendingItem) {
     const item = state.items.find((i) => i.id === pendingItem);
     pendingItem = null;
     if (item) openItemDialog(item);
@@ -1679,7 +1801,7 @@ window.addEventListener("hashchange", () => {
 });
 document.querySelectorAll(".back-btn").forEach((btn) =>
   btn.addEventListener("click", () => {
-    if (navIdx > 0) {
+    if (navIx > 0) {
       history.back();
       return;
     }
