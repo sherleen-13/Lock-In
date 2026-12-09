@@ -294,11 +294,11 @@ h2 {
   color: #b7c0cf;
 }
 .task.done .dot {
-  background: var(--yellow);
+  background: #f5d25a;
   border-color: var(--yellow);
 }
 .task.done .dot:hover {
-  background: #f5d25a;
+  background: var(--yellow);
 }
 
 /* ---------- Responsive ---------- */
