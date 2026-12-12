@@ -2133,7 +2133,7 @@ dialog,
 }
 
 /* ---------- Home: Quick Tasks ---------- */
-.quick {
+section.quick {
   margin: 6.25rem 0 0 1.25rem;
 }
 .quick-head {
@@ -2236,4 +2236,28 @@ dialog,
 .item-dialog .field select:focus {
   outline: 0.1875rem solid rgba(73, 171, 240, 0.5);
   outline-offset: 0.125rem;
+}
+
+/* ---------- Home search: clickable magnifier + suggestions ---------- */
+.home-search {
+  flex: 1;
+  min-width: 0;
+}
+.search-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: 0 -0.65rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.search-btn:hover {
+  background: rgba(26, 58, 99, 0.1);
+}
+.search-btn:focus-visible {
+  outline: 0.1875rem solid var(--blue);
 }
