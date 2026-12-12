@@ -17,8 +17,10 @@
       <main class="main" id="view-home">
         <!-- Search -->
         <div class="search-row">
-          <form class="search" id="task-form" autocomplete="off">
-            <svg
+          <div class="search-wrap home-search">
+            <form class="search" id="task-form" autocomplete="off" role="search">
+              <button class="search-btn" type="submit" aria-label="Search" title="Search">
+                <svg
               viewBox="0 0 20 20"
               fill="none"
               stroke="#000"
@@ -29,14 +31,27 @@
               <circle cx="9" cy="9" r="6.5" />
               <path d="M14 14l4 4" />
             </svg>
-            <input
+              </button>
+              <input
               id="task-input"
               type="text"
               maxlength="60"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="home-suggest"
               placeholder="What to lock in?"
-              aria-label="What to lock in?"
+              aria-label="Search your tasks and to-do lists"
             />
-          </form>
+            </form>
+            <ul
+              class="suggest"
+              id="home-suggest"
+              role="listbox"
+              aria-label="Matching tasks and lists"
+              hidden
+            ></ul>
+          </div>
           <!-- The Canvas link is set once in script.js (CANVAS_URL) and used by every Canvas logo -->
           <a class="canvas-link" aria-label="Canvas">
             <img
