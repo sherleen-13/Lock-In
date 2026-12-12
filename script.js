@@ -73,7 +73,26 @@ function flashSaved(ok) {
   clearTimeout(savedTimer);
   savedTimer = setTimeout(() => el.classList.remove("show"), ok ? 1500 : 5000);
 }
+// A finished task stays in the sidebar's "Completed Task" list for one day
+const KEEP_DONE_MS = 24 * 60 * 60 * 1000;
+// note when each task was ticked off (and forget it if it gets un-ticked)
+function stampDone() {
+  let changed = false;
+  state.items.forEach((i) => {
+    if (i.done && !i.doneAt) {
+      i.doneAt = Date.now();
+      changed = true;
+    } else if (!i.done && i.doneAt) {
+      delete i.doneAt;
+      changed = true;
+    }
+  });
+  return changed;
+}
+const recentlyDone = (i) => i.done && Date.now() - i.doneAt < KEEP_DONE_MS;
+
 function save() {
+  stampDone();
   let ok = true;
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
@@ -343,38 +362,16 @@ function renderSidebar() {
     .filter((i) => !i.taskId && !i.deadline && !i.done)
     .forEach((i) => todo.appendChild(row("item", i.id, i.title, false)));
 
-  // Completed: finished tasks from around this week
-  dated
-    .filter((x) => x.item.done && x.n >= -WEEK && x.n <= WEEK)
-    .forEach(({ item }) =>
-      done.appendChild(row("item", item.id, item.title, true)),
-    );
+  // Completed: tasks ticked off in the last 24 hours, newest last
   state.items
-    .filter((i) => !i.taskId && !i.deadline && i.done)
+    .filter(
+      (i) =>
+        recentlyDone(i) &&
+        (!i.taskId || state.listTasks.some((t) => t.id === i.taskId)),
+    )
+    .sort((a, b) => a.doneAt - b.doneAt)
     .forEach((i) => done.appendChild(row("item", i.id, i.title, true)));
 }
-
-$("task-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = $("task-input");
-  const text = input.value.trim();
-  if (!text) return;
-  state.items.push({
-    id: uid(),
-    taskId: "",
-    title: text,
-    deadline: "",
-    time: "",
-    desc: "",
-    priority: "",
-    done: false,
-    files: [],
-  });
-  save();
-  renderSidebar();
-  renderQuickTasks();
-  input.value = "";
-});
 
 $("sidebar-tasks").addEventListener("click", (e) => {
   const li = e.target.closest(".task");
@@ -1029,11 +1026,6 @@ function findClosest(query, limit = 5) {
     .map((x) => x.p);
 }
 
-const pill = $("detail-pill");
-const suggest = $("task-suggest");
-let results = [];
-let active = -1;
-let typed = false;
 let pendingItem = null; // item to open after jumping to its task
 
 function goQuick(itemId) {
@@ -1050,107 +1042,131 @@ function goTask(taskId, itemId) {
   else location.hash = hash;
 }
 
-function closeSuggest() {
-  suggest.hidden = true;
-  pill.setAttribute("aria-expanded", "false");
-  pill.removeAttribute("aria-activedescendant");
-  active = -1;
-}
-
-function renderSuggest() {
-  results = findClosest(pill.value);
-  suggest.replaceChildren();
-  const seen = {};
-  results.forEach((r) => {
-    const k = r.title.toLowerCase();
-    seen[k] = (seen[k] || 0) + 1;
-  });
-  if (!results.length) {
-    const li = document.createElement("li");
-    li.className = "none";
-    li.textContent = "No task found – try another name";
-    suggest.appendChild(li);
-  }
-  results.forEach((r, i) => {
-    const li = document.createElement("li");
-    li.id = "sug-" + i;
-    li.setAttribute("role", "option");
-    li.dataset.index = i;
-    const name = document.createElement("strong");
-    name.textContent = r.title;
-    li.append(name);
-    if (seen[r.title.toLowerCase()] > 1) {
-      // same name twice: say where each one lives
-      const ctx = document.createElement("small");
-      ctx.textContent = r.ctx;
-      li.append(ctx);
-    }
-    suggest.appendChild(li);
-  });
-  active = results.length ? 0 : -1; // best match is pre-selected
-  markActive();
-  suggest.hidden = false;
-  pill.setAttribute("aria-expanded", "true");
-}
-
-function markActive() {
-  suggest.querySelectorAll("li[role=option]").forEach((li, i) => {
-    li.classList.toggle("active", i === active);
-    li.setAttribute("aria-selected", String(i === active));
-  });
-  if (active >= 0) pill.setAttribute("aria-activedescendant", "sug-" + active);
-  else pill.removeAttribute("aria-activedescendant");
-}
-
-function chooseResult(i) {
-  const r = results[i];
-  if (!r) return;
-  closeSuggest();
-  pill.blur();
+function openResult(r) {
   if (r.kind === "list") location.hash = "list-" + r.id;
   else if (r.kind === "item" && !r.taskId) goQuick(r.id);
   else goTask(r.taskId, r.kind === "item" ? r.id : null);
 }
 
-pill.addEventListener("focus", () => {
-  typed = false;
-  pill.select(); // the first letter you type replaces the name – clicking alone shows nothing
-  closeSuggest();
+// Turns a text box + empty <ul> into a search: the closest matches are listed as you type
+function attachSearch(input, box) {
+  let results = [];
+  let active = -1;
+
+  function close() {
+    box.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  }
+
+  function mark() {
+    box.querySelectorAll("li[role=option]").forEach((li, i) => {
+      li.classList.toggle("active", i === active);
+      li.setAttribute("aria-selected", String(i === active));
+    });
+    if (active >= 0)
+      input.setAttribute("aria-activedescendant", `${box.id}-${active}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
+
+  function render() {
+    results = findClosest(input.value);
+    box.replaceChildren();
+    const seen = {};
+    results.forEach((r) => {
+      const k = r.title.toLowerCase();
+      seen[k] = (seen[k] || 0) + 1;
+    });
+    if (!results.length) {
+      const li = document.createElement("li");
+      li.className = "none";
+      li.textContent = "Nothing found – try another name";
+      box.appendChild(li);
+    }
+    results.forEach((r, i) => {
+      const li = document.createElement("li");
+      li.id = `${box.id}-${i}`;
+      li.setAttribute("role", "option");
+      li.dataset.index = i;
+      const name = document.createElement("strong");
+      name.textContent = r.title;
+      li.append(name);
+      if (seen[r.title.toLowerCase()] > 1) {
+        // same name twice: say where each one lives
+        const ctx = document.createElement("small");
+        ctx.textContent = r.ctx;
+        li.append(ctx);
+      }
+      box.appendChild(li);
+    });
+    active = results.length ? 0 : -1; // best match is pre-selected
+    mark();
+    box.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  }
+
+  function choose(i) {
+    const r = results[i];
+    if (!r) return;
+    close();
+    input.value = "";
+    input.blur();
+    openResult(r);
+  }
+
+  // Enter or the magnifying glass: open the highlighted (closest) match
+  function go() {
+    if (!input.value.trim()) return input.focus();
+    if (box.hidden) render();
+    choose(Math.max(0, active));
+  }
+
+  input.addEventListener("input", () => {
+    if (input.value.trim()) render();
+    else close();
+  });
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (box.hidden || !results.length) return;
+      active =
+        (active + (e.key === "ArrowDown" ? 1 : -1) + results.length) %
+        results.length;
+      mark();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      // on the task page the box already holds a name: only act once you've typed
+      if (!box.hidden) go();
+    } else if (e.key === "Escape") {
+      input.blur();
+    }
+  });
+  // mousedown (not click) so the box doesn't lose focus before the choice registers
+  box.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const li = e.target.closest("li[role=option]");
+    if (li) choose(Number(li.dataset.index));
+  });
+
+  return { go };
+}
+
+/* Home search bar */
+const homeSearch = attachSearch($("task-input"), $("home-suggest"));
+$("task-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  homeSearch.go();
 });
-pill.addEventListener("input", () => {
-  typed = true;
-  if (pill.value.trim()) renderSuggest();
-  else closeSuggest(); // text cleared: nothing to suggest
-});
+
+/* Task page pill: shows the open task's name until you type in it */
+const pill = $("detail-pill");
+pill.addEventListener("focus", () => pill.select()); // first letter typed replaces the name
+attachSearch(pill, $("task-suggest"));
 pill.addEventListener("blur", () => {
-  closeSuggest();
   const task = currentTask();
   if (task) pill.value = task.title; // go back to showing the open task's name
-});
-pill.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    if (suggest.hidden) {
-      if (!typed || !pill.value.trim()) return; // only suggest once something was typed
-      renderSuggest();
-    }
-    if (!results.length) return;
-    active =
-      (active + (e.key === "ArrowDown" ? 1 : -1) + results.length) %
-      results.length;
-    markActive();
-  } else if (e.key === "Enter") {
-    e.preventDefault();
-    if (!suggest.hidden) chooseResult(active >= 0 ? active : 0);
-  } else if (e.key === "Escape") {
-    pill.blur();
-  }
-});
-// mousedown (not click) so the pill doesn't lose focus before the choice registers
-suggest.addEventListener("mousedown", (e) => {
-  e.preventDefault();
-  const li = e.target.closest("li[role=option]");
-  if (li) chooseResult(Number(li.dataset.index));
 });
 
 /* ---------- Task details popup (title, priority, deadline, description, files) ---------- */
@@ -1765,6 +1781,11 @@ document.querySelectorAll("dialog").forEach((d) =>
 );
 
 /* ---------- Initial render ---------- */
+if (stampDone()) save(); // tasks finished before this update get their one day from now
+setInterval(renderSidebar, 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) renderSidebar();
+});
 renderSidebar();
 state.lists.forEach(addListEl);
 renderHomeTimeline();
@@ -1779,46 +1800,47 @@ document.querySelectorAll(".canvas-link").forEach((a) => {
   a.rel = "noopener";
 });
 
-// Back = the page you were just on. Every page we navigate to is tagged with a position
-// number in the browser history, so we know whether there is a previous page of ours to go
-// back to. If not (you opened this page directly), go up one level instead:
-// task -> its list -> home.
-let navIdx = 0; // how many of our own pages sit behind the current one
-let skipNav = false; // our own "go up one level" shouldn't count as a new page
-let tagFailed = false;
-const tagEntry = () => {
+// Back = the page you were just on. We keep our own list of visited pages, so it doesn't
+// depend on the browser's history (which some previews and local files block).
+const TRAIL_KEY = "lockin-trail";
+let trail = [];
+try {
+  trail = JSON.parse(sessionStorage.getItem(TRAIL_KEY)) || [];
+} catch (err) {
+  /* storage off: the trail just lasts until the page is reloaded */
+}
+const here = () => (location.hash === "#" ? "" : location.hash);
+function rememberPage() {
+  if (trail[trail.length - 1] !== here()) trail.push(here());
+  trail = trail.slice(-50);
   try {
-    history.replaceState({ idx: navIdx }, "");
+    sessionStorage.setItem(TRAIL_KEY, JSON.stringify(trail));
   } catch (err) {
-    tagFailed = true; // some browsers block this on local files
+    /* ignore */
   }
-};
-if (history.state && typeof history.state.idx === "number")
-  navIdx = history.state.idx;
-else tagEntry();
-window.addEventListener("hashchange", () => {
-  const s = history.state;
-  if (tagFailed) {
-    navIdx = skipNav ? 0 : 1; // can't count pages: just know whether we've moved at all
-    skipNav = false;
-  } else if (skipNav) {
-    skipNav = false;
-    tagEntry();
-  } else if (s && typeof s.idx === "number") {
-    navIdx = s.idx; // the browser's Back / Forward button
-  } else {
-    navIdx += 1; // a new page
-    tagEntry();
-  }
-});
+}
+// skip pages whose list or group has since been deleted
+function pageExists(hash) {
+  const m = hash.match(/^#(list|task)-(.+)$/);
+  if (!m) return hash === "";
+  const records = m[1] === "list" ? state.lists : state.listTasks;
+  return records.some((r) => r.id === m[2]);
+}
+rememberPage();
+window.addEventListener("hashchange", rememberPage);
+
 document.querySelectorAll(".back-btn").forEach((btn) =>
   btn.addEventListener("click", () => {
-    if (navIdx > 0) {
-      history.back();
-      return;
-    }
-    const target = currentTaskId ? "#list-" + currentListId : "#";
-    skipNav = true; // replace (not push) so Back never ping-pongs between two pages
-    location.replace(location.pathname + location.search + target);
+    // nothing to go back to (page opened directly): go up one level, task -> list -> home
+    const parent = currentTaskId ? "#list-" + currentListId : "";
+    trail.pop(); // the page we're on
+    while (
+      trail.length &&
+      (trail[trail.length - 1] === here() || !pageExists(trail[trail.length - 1]))
+    )
+      trail.pop();
+    const target = trail.length ? trail[trail.length - 1] : parent;
+    if (!trail.length) trail.push(target);
+    location.hash = target;
   }),
 );
